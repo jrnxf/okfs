@@ -2131,7 +2131,7 @@ async fn send_found(
         }
         _ => return not_found(),
     };
-    match raw::serve(found, headers).await {
+    match raw::serve(found, headers, raw::framed(uri.query())).await {
         Ok(response) => response,
         Err(_) => not_found(),
     }
@@ -2142,7 +2142,7 @@ async fn raw_root(state: State<Arc<App>>, uri: Uri, headers: HeaderMap) -> Respo
     let Some(found) = index_page(&state, "") else {
         return page(state, uri, headers).await;
     };
-    match raw::serve(found, &headers).await {
+    match raw::serve(found, &headers, raw::framed(uri.query())).await {
         Ok(response) => response,
         Err(_) => not_found(),
     }
@@ -2406,7 +2406,7 @@ async fn page(State(app): State<Arc<App>>, uri: Uri, headers: HeaderMap) -> Resp
     }
     let found = match found {
         Some(file) if file.meta.is_file() && !wants_html(&headers) => {
-            let mut response = raw::serve(file, &headers).await.unwrap_or_else(|_| not_found());
+            let mut response = raw::serve(file, &headers, false).await.unwrap_or_else(|_| not_found());
             response
                 .headers_mut()
                 .insert(header::VARY, HeaderValue::from_static("accept"));

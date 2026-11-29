@@ -12,7 +12,7 @@ import { LABEL, decodedByServer, hasSource } from "./kinds";
 import { NoAnswer, type Unreached, useDown } from "./reach";
 import { saveControls } from "./saves";
 import { COLUMN_ROWS, type Left, followOf, slots } from "./slots";
-import { PARAM, STATE, holds, keepState, loadState, readAsk, tokenOf } from "./state";
+import { STATE, framedUrl, keepState, keepStorage, loadState, newToken, readAsk } from "./state";
 import { type Entry, store } from "./store";
 
 /**
@@ -789,6 +789,8 @@ interface Slot {
   pdf: boolean;
   /** The address and stamp the frame was last sent to, or nothing while it is still empty. */
   sent: string;
+  /** The token in the address the frame was last sent to: see `state.ts`. A PDF has none. */
+  token: string;
   loaded: boolean;
   /** When its page loaded. */
   since: number;
@@ -805,11 +807,11 @@ const SANDBOX = "allow-scripts allow-popups allow-popups-to-escape-sandbox allow
 /**
  * Where a frame is sent for a file: the file itself, and for a PDF how its viewer opens. A sandboxed page sends
  * no cookie with what it asks for, so while okfs asks for a key a page goes by `urls.frame`, which sends it on
- * to an address that lets in the files beside it. A page's address carries its token: see `state.ts`.
+ * to an address that lets in the files beside it. Each send adds a page's token to it: see `send` and `state.ts`.
  */
 const frameUrl = (entry: { path: string; kind: string }): string => {
   if (entry.kind === "pdf") return `${urls.raw(entry.path)}#navpanes=0&view=FitH`;
-  return `${config.key ? urls.frame(entry.path) : urls.raw(entry.path)}?${PARAM}=${tokenOf(entry.path)}`;
+  return config.key ? urls.frame(entry.path) : urls.raw(entry.path);
 };
 
 /**
@@ -895,20 +897,21 @@ function Frames({ entry, stamp }: { entry: Entry; stamp: string }) {
     return () => removeEventListener("message", heard);
   }, []);
 
-  // Any page may ask okfs for a small value it keeps for this viewer, in this browser, and keep a new one: see
-  // `state.ts`. It is kept by the path of the page the frame was sent to, and only with the token in that page's
-  // address: not for a page that went elsewhere by a link, or a frame inside it. A page loaded ahead is heard too,
-  // as the value it keeps is its own.
+  // Any page may ask okfs for a small value it keeps for this viewer, in this browser, and keep a new one, and its
+  // stand-in `localStorage` sends each change: see `state.ts`. Both are kept by the path of the page the frame was
+  // sent to, and only with the token of that send: not for a page that went elsewhere by a link, a frame inside it,
+  // or the page that was in the frame before. A page loaded ahead is heard too, as what it keeps is its own.
   useEffect(() => {
     const told = new Set<string>();
     const heard = (event: MessageEvent) => {
       const asked = readAsk(event.data);
       if (!asked || !event.source) return;
       const slot = slots.current.find((one) => frames.current.get(one.id)?.contentWindow === event.source);
-      if (!slot || slot.away || !holds(slot.path, asked.token)) return;
+      if (!slot || slot.away || !slot.token || slot.token !== asked.token) return;
       // A sandboxed page has an origin of its own that no address names, so the answer goes to the window that asked.
       if ("get" in asked) return void event.source.postMessage({ type: STATE, state: loadState(slot.path) }, { targetOrigin: "*" });
-      const why = "refused" in asked ? asked.refused : keepState(slot.path, asked.text) ? "" : "this browser's storage is blocked or full";
+      const kept = "refused" in asked ? false : "storage" in asked ? keepStorage(slot.path, asked.storage) : keepState(slot.path, asked.text);
+      const why = "refused" in asked ? asked.refused : kept ? "" : "this browser's storage is blocked or full";
       // The page is told why once, not at each tick.
       if (why && !told.has(slot.path)) store.say(`Not kept: ${why}`);
       if (why) told.add(slot.path);
@@ -923,7 +926,7 @@ function Frames({ entry, stamp }: { entry: Entry; stamp: string }) {
     const now = performance.now();
     const before = slots.current.map((slot) => slot.id).join() + shown.current;
     const add = (file: Entry): Slot => {
-      const slot = { id: made.current++, path: file.path, size: file.size, pdf: file.kind === "pdf", sent: "", loaded: false, since: 0, left: 0, rested: 0, away: false };
+      const slot = { id: made.current++, path: file.path, size: file.size, pdf: file.kind === "pdf", sent: "", token: "", loaded: false, since: 0, left: 0, rested: 0, away: false };
       slots.current.push(slot);
       return slot;
     };
@@ -931,11 +934,14 @@ function Frames({ entry, stamp }: { entry: Entry; stamp: string }) {
       slots.current = slots.current.filter((slot) => slot !== gone);
     };
     // `replace` takes the place of the page in a frame without adding to the back button's history, which
-    // setting the frame's address would do.
-    const send = (slot: Slot, to: string): boolean => {
+    // setting the frame's address would do. A page goes with a new token and the values its `localStorage` keeps,
+    // by the path of the file it is sent to: see `framedUrl`.
+    const send = (slot: Slot, to: string, path = slot.path): boolean => {
       const frame = frames.current.get(slot.id);
       if (!frame) return false;
-      const url = to.slice(0, to.indexOf("\n"));
+      const token = slot.pdf ? "" : newToken();
+      const address = to.slice(0, to.indexOf("\n"));
+      const url = slot.pdf ? address : framedUrl(address, path, token);
       try {
         if (slot.sent) frame.contentWindow?.location.replace(new URL(url, location.href).href);
         else frame.src = url;
@@ -943,6 +949,7 @@ function Frames({ entry, stamp }: { entry: Entry; stamp: string }) {
         return false;
       }
       slot.sent = to;
+      slot.token = token;
       slot.loaded = false;
       slot.rested = 0;
       slot.away = false;
@@ -1006,7 +1013,7 @@ function Frames({ entry, stamp }: { entry: Entry; stamp: string }) {
         drop(cur);
         cur = add(entry);
         shown.current = cur.id;
-      } else if (send(cur, want)) {
+      } else if (send(cur, want, entry.path)) {
         cur.path = entry.path;
         cur.size = entry.size;
       } else {
