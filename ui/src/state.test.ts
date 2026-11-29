@@ -1,7 +1,7 @@
 // A small value kept for a page in this browser, by the page's path.
 
 import { beforeEach, expect, test } from "bun:test";
-import { LONGEST_STATE, holds, keepState, loadState, readAsk, tokenOf } from "./state";
+import { LONGEST_STATE, framedUrl, keepState, keepStorage, loadState, loadStorage, newToken, readAsk } from "./state";
 
 const saved = new Map<string, string>();
 let blocked = false;
@@ -55,16 +55,41 @@ test("a state that is not JSON, or is too large, is refused with the reason", ()
   });
 });
 
-test("each page has one token while okfs is open, and holds no other page's", () => {
-  expect(holds("never/framed.html", "")).toBe(false);
-  const a = tokenOf("a/list.html");
-  const b = tokenOf("b/list.html");
+test("each send has a new token, and the address carries it and the page's kept localStorage", () => {
+  const a = newToken();
   expect(a).toMatch(/^[0-9a-f]{32}$/);
-  expect(b).not.toBe(a);
-  expect(tokenOf("a/list.html")).toBe(a);
-  expect(holds("a/list.html", a)).toBe(true);
-  expect(holds("a/list.html", b)).toBe(false);
-  expect(holds("b/list.html", a)).toBe(false);
+  expect(newToken()).not.toBe(a);
+  expect(framedUrl("/raw/a/list.html", "a/list.html", a)).toBe(`/raw/a/list.html?okfs-state=${a}#okfs-storage=%7B%7D`);
+  expect(keepStorage("a/list.html", '{"done:1":"yes","x":"a#b&c"}')).toBe(true);
+  const url = framedUrl("/raw/a/list.html?k=1", "a/list.html", a);
+  expect(url.startsWith(`/raw/a/list.html?k=1&okfs-state=${a}#okfs-storage=`)).toBe(true);
+  expect(JSON.parse(decodeURIComponent(url.slice(url.indexOf("#okfs-storage=") + 14)))).toEqual({ "done:1": "yes", x: "a#b&c" });
+});
+
+test("a localStorage change is read as JSON text of its values, and anything else is refused", () => {
+  expect(readAsk({ type: "okfs:storage-set", token: "t", items: { a: "1" } })).toEqual({ token: "t", storage: '{"a":"1"}' });
+  expect(readAsk({ type: "okfs:storage-set", token: "t", items: {} })).toEqual({ token: "t", storage: "{}" });
+  for (const items of [undefined, null, ["a"], { a: 1 }, "a"])
+    expect(readAsk({ type: "okfs:storage-set", token: "t", items })).toEqual({ token: "t", refused: "the page's localStorage is not text" });
+  expect(readAsk({ type: "okfs:storage-set", token: "t", items: { a: "x".repeat(LONGEST_STATE) } })).toEqual({
+    token: "t",
+    refused: "the page's localStorage is larger than 100 KB",
+  });
+  expect(readAsk({ type: "okfs:storage-set", items: { a: "1" } })).toBeNull();
+});
+
+test("each page keeps its own localStorage, apart from its value, and an empty one is forgotten", () => {
+  expect(loadStorage("a/list.html")).toBe("{}");
+  expect(keepStorage("a/list.html", '{"a":"1"}')).toBe(true);
+  expect(keepState("a/list.html", "[true]")).toBe(true);
+  expect(loadStorage("a/list.html")).toBe('{"a":"1"}');
+  expect(loadStorage("b/list.html")).toBe("{}");
+  expect(loadState("a/list.html")).toEqual([true]);
+  expect(keepStorage("a/list.html", "{}")).toBe(true);
+  expect(saved.has("okfs.storage:a/list.html")).toBe(false);
+  blocked = true;
+  expect(keepStorage("a/list.html", '{"a":"2"}')).toBe(false);
+  expect(loadStorage("a/list.html")).toBe("{}");
 });
 
 test("each page keeps its own value, and null forgets it", () => {

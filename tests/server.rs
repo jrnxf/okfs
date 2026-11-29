@@ -460,6 +460,54 @@ async fn served_pages_are_sandboxed_and_nothing_is_sniffed() {
     );
 }
 
+#[tokio::test]
+async fn a_framed_html_page_gets_the_stand_in_storage_and_nothing_else_does() {
+    let site = Site::new();
+    let page = "<!doctype html><title>list</title><script>localStorage.getItem('a')</script>";
+    fs::write(site.served.join("page.html"), page).unwrap();
+    fs::write(
+        site.served.join("drawing.svg"),
+        "<svg xmlns='http://www.w3.org/2000/svg'><script/></svg>",
+    )
+    .unwrap();
+    let app = site.router();
+
+    // The preview's frame: the stand-in goes after the doctype, before the page's own script, and the answer is
+    // never kept, as each frame's address is new.
+    let (response, body) = get(&app, "/raw/page.html?okfs-state=abc").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = String::from_utf8(body).unwrap();
+    assert!(body.starts_with("<!doctype html><script>"), "{body}");
+    assert!(
+        body.ends_with("</script><title>list</title><script>localStorage.getItem('a')</script>"),
+        "{body}"
+    );
+    assert_eq!(
+        response.headers()[header::CONTENT_LENGTH],
+        body.len().to_string().as_str()
+    );
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    assert!(!response.headers().contains_key(header::ETAG));
+    assert!(!response.headers().contains_key(header::ACCEPT_RANGES));
+    let policy = response.headers()[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
+    assert!(
+        policy.starts_with("sandbox") && !policy.contains("allow-same-origin"),
+        "{policy}"
+    );
+    assert_eq!(response.headers()[header::REFERRER_POLICY], "no-referrer");
+    assert_eq!(response.headers()[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+
+    // A download, the editor, the code view and a page reached by a link ask without a token: the file as it is.
+    for uri in ["/raw/page.html", "/raw/page.html?v=1", "/raw/page.html?x=okfs-state"] {
+        let (response, body) = get(&app, uri).await;
+        assert_eq!(body, page.as_bytes(), "{uri}");
+        assert!(response.headers().contains_key(header::ETAG), "{uri}");
+    }
+    // Only HTML gets it: an SVG runs script too, but it is no document a page's code expects storage in.
+    let (_, body) = get(&app, "/raw/drawing.svg?okfs-state=abc").await;
+    assert_eq!(body, b"<svg xmlns='http://www.w3.org/2000/svg'><script/></svg>");
+}
+
 fn png(width: u32, height: u32) -> Vec<u8> {
     let image = image::RgbImage::from_pixel(width, height, image::Rgb([200, 80, 30]));
     let mut bytes = Vec::new();
@@ -3170,7 +3218,7 @@ async fn with_a_key_a_page_in_the_preview_reads_its_own_folder_with_a_pass_and_n
         }
     }
 
-    // The token in a page's address goes with it to the pass, which sends the page as it does without one.
+    // The token in a page's address goes with it to the pass, which sends the page with the stand-in storage.
     let (frame, _) = send(
         &app,
         on_home("GET", "/api/frame/reports/x.html?okfs-state=abc", &[COOKIE]),
@@ -3182,7 +3230,12 @@ async fn with_a_key_a_page_in_the_preview_reads_its_own_folder_with_a_pass_and_n
     );
     let (response, body) = send(&app, on_home("GET", &format!("{to}?okfs-state=abc"), &[])).await;
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(body, page.as_bytes());
+    let body = String::from_utf8(body).unwrap();
+    assert!(
+        body.starts_with("<script>") && body.contains("okfs:storage-set"),
+        "{body}"
+    );
+    assert!(body.ends_with(&format!("</script>{page}")), "{body}");
 
     // The pass reads nothing above its folder or beside it, no dotfile, and no link that leaves.
     let outside = [
@@ -3233,11 +3286,14 @@ async fn without_a_key_a_page_in_the_preview_is_framed_from_raw() {
     let (frame, _) = get(&app, "/api/frame/sub/page.html").await;
     assert_eq!(frame.status(), StatusCode::TEMPORARY_REDIRECT);
     assert_eq!(frame.headers()[header::LOCATION], "/raw/sub/page.html");
-    // The token in a page's address goes with it, and the file is sent as it is without one.
+    // The token in a page's address goes with it, and the page gets the stand-in storage with it.
     let (frame, _) = get(&app, "/api/frame/sub/page.html?okfs-state=abc").await;
     assert_eq!(frame.headers()[header::LOCATION], "/raw/sub/page.html?okfs-state=abc");
     let (page, body) = get(&app, "/raw/sub/page.html?okfs-state=abc").await;
     assert_eq!(page.status(), StatusCode::OK);
+    assert!(body.starts_with(b"<script>"));
+    assert!(body.ends_with(b"</script><p>hi</p>"));
+    let (_, body) = get(&app, "/raw/sub/page.html").await;
     assert_eq!(body, b"<p>hi</p>");
     for uri in [
         "/api/frame/sub/",
