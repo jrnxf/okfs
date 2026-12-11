@@ -8,15 +8,15 @@
     "deploy": "wrangler deploy"
   },
   "devDependencies": {
-    "@fontsource-variable/fraunces": "5.3.0",
-    "@fontsource-variable/mona-sans": "5.3.0",
-    "@fontsource/fragment-mono": "5.3.0",
-    "@fontsource/ibm-plex-mono": "5.3.0",
-    "@types/react": "19.3.0",
+    "@fontsource-variable/fraunces": "5.3.1",
+    "@fontsource-variable/mona-sans": "5.3.1",
+    "@fontsource/fragment-mono": "5.3.1",
+    "@fontsource/ibm-plex-mono": "5.3.2",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "bun": "1.4.2",
+    "bun": "1.4.5",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "wrangler": "4.159.0"
+    "wrangler": "4.172.0"
   }
 }
