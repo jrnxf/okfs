@@ -1,6 +1,7 @@
 {
   "name": "okfs-ui",
   "private": true,
+  "packageManager": "bun@1.4.5",
   "type": "module",
   "scripts": {
     "build": "bun run build.ts",
