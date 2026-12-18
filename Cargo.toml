@@ -49,7 +49,7 @@ csv = "1.4.0"
 dirs = "7.0.0"
 futures-util = "0.3.34"
 getrandom = "0.4.3"
-hayro = { version = "0.8.0", optional = true }
+hayro = { version = "0.10.0", optional = true }
 httpdate = "1.0.3"
 # The connection loop in src/serve.rs, with a limit on how long a connection may wait for a
 # request. axum already builds all three.
@@ -57,11 +57,11 @@ http-body = "1.1.0"
 hyper = { version = "1.12.0", default-features = false, features = ["http1", "server"] }
 hyper-util = { version = "0.1.21", default-features = false, features = ["http1", "server-graceful", "service", "tokio"] }
 ignore = "0.4"
-jiff = "0.2.38"
-if-addrs = { version = "0.15.0", default-features = false }
+jiff = "1.1.1"
+if-addrs = { version = "0.16.0", default-features = false }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp", "bmp", "tiff", "ico"] }
 mime_guess = "2.0.5"
-notify = "8.2.0"
+notify = "9.0.0"
 nucleo-matcher = "0.3.1"
 # One form for an accented name and a query, so the search finds a name a Mac wrote.
 unicode-normalization = "0.1.25"
@@ -72,7 +72,7 @@ ring = "0.17.14"
 # TLS for --tls-cert and --tls-key, with ring as the crypto: it builds with the C compiler the
 # release builds already have.
 rustls-pki-types = { version = "1.15.1", features = ["std"] }
-qrcode = { version = "0.14.1", default-features = false }
+qrcode = { version = "0.15.0", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 syntect = { version = "5.3.0", default-features = false, features = ["default-onig"] }
@@ -88,7 +88,7 @@ zip = { version = "9.0.5", default-features = false, features = ["deflate", "jif
 rustix = { version = "1", features = ["fs", "process"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
 # musl's allocator serializes every thread on one lock, which the parallel walk and the previews hit hard:
 # the static Linux builds allocate with mimalloc instead.
