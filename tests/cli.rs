@@ -161,6 +161,8 @@ impl Cert {
     fn client(&self) -> ClientConnection {
         let mut roots = RootCertStore::empty();
         roots.add(self.der.clone()).unwrap();
+        // The same provider as the server in src/tls.rs.
+        #[expect(deprecated, reason = "ring has no post-quantum key exchange, and okfs keeps it")]
         let config = ClientConfig::builder_with_provider(Arc::new(ring::default_provider()))
             .with_safe_default_protocol_versions()
             .unwrap()

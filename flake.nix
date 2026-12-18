@@ -59,7 +59,7 @@
               '';
               outputHashMode = "recursive";
               outputHashAlgo = "sha256";
-              outputHash = "sha256-aYzCO1fsz4go2z9a8RJlIAdTHUMAQGIhAlD8sEj6wGs=";
+              outputHash = "sha256-e5RmO8fSCs4B2J3xzeAPG2sRO0UIs6K8PiSE04DgLj4=";
             };
             craneLib = crane.mkLib pkgs;
             common = {
