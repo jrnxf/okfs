@@ -22,6 +22,9 @@ pub fn config(cert: &Path, key: &Path) -> Result<Arc<ServerConfig>, String> {
         return Err(format!("--tls-cert {} holds no certificate", cert.display()));
     }
     let private = PrivateKeyDer::from_pem_file(key).map_err(|error| read("--tls-key", key, error))?;
+    // rustls 0.23.48 deprecates the ring provider, as it has no post-quantum key exchange. okfs
+    // keeps ring: it builds with the C compiler the release builds already have.
+    #[expect(deprecated, reason = "ring has no post-quantum key exchange, and okfs keeps it")]
     let mut config = ServerConfig::builder_with_provider(Arc::new(ring::default_provider()))
         .with_safe_default_protocol_versions()
         .map_err(|error| format!("cannot set up TLS: {error}"))?
